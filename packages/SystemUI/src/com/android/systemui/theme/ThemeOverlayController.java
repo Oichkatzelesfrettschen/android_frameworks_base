@@ -161,6 +161,70 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private FabricatedOverlay mNeutralOverlay;
     // Dynamic colors overlay
     private FabricatedOverlay mDynamicOverlay;
+    // LineageSettings.Secure.BERRY_BLACK_THEME level for the current user, read when the
+    // overlays are built
+    private int mPureBlackLevel;
+
+    /*
+     * Night-only values the fabricated overlays carry at pure-black levels 1 to 3. AssetManager2
+     * takes an inline fabricated value over every lower-priority overlay, and the overlay manager
+     * registers fabricated overlays at the top priority, so black written by a static overlay
+     * loses the surface tokens of the dynamic overlay. Writing the level values into the
+     * fabricated overlays under the "night" configuration removes that ordering dependency and
+     * keeps light mode on the wallpaper palette. Every fill is achromatic, the lit fills step
+     * uniformly in OKLab lightness, and tone-80 text keeps at least 6.36:1 contrast on each.
+     */
+    private static final String PURE_BLACK_CONFIG = "night";
+    private static final int PURE_BLACK_MAX_LEVEL = 3;
+    private static final int[] PURE_BLACK_NEUTRAL_SHADES = {600, 700, 800, 900, 1000};
+    private static final String[] PURE_BLACK_ACCENT_NAMES = {"accent2_800"};
+    private static final String[] PURE_BLACK_DYNAMIC_NAMES = {
+            "background",
+            "surface",
+            "surface_dim",
+            "surface_container_lowest",
+            "surface_container_low",
+            "surface_container",
+            "surface_container_high",
+            "surface_bright",
+            "surface_container_highest",
+            "under_surface",
+            "overview_background",
+            "outline_variant",
+            "widget_background",
+            "surface_variant",
+    };
+    // [level - 1][shade or token]; 0 leaves the generated color in place
+    private static final int[][] PURE_BLACK_NEUTRAL_COLORS = {
+            // 1: grey cards
+            {0xff292929, 0xff202020, 0xff161616, 0xff000000, 0xff000000},
+            // 2: black with lifted cards and outlines
+            {0xff3d3d3d, 0xff333333, 0xff000000, 0xff000000, 0xff000000},
+            // 3: pixels off
+            {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000},
+    };
+    private static final int[][] PURE_BLACK_ACCENT_COLORS = {
+            // 1: grey cards
+            {0xff161616},
+            // 2: black with lifted cards and outlines
+            {0xff333333},
+            // 3: pixels off
+            {0xff000000},
+    };
+    private static final int[][] PURE_BLACK_DYNAMIC_COLORS = {
+            // 1: grey cards
+            {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000,
+             0xff161616, 0xff161616, 0xff202020, 0xff000000, 0xff000000,
+             0, 0xff161616, 0xff202020},
+            // 2: black with lifted cards and outlines
+            {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000,
+             0xff333333, 0xff333333, 0xff3d3d3d, 0xff000000, 0xff000000,
+             0xff484848, 0xff333333, 0xff3d3d3d},
+            // 3: pixels off
+            {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000,
+             0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000,
+             0, 0xff000000, 0xff000000},
+    };
     // If wallpaper color event will be accepted and change the UI colors.
     private boolean mAcceptColorEvents = true;
     // If non-null (per user), colors that were sent to the framework, and processing was deferred
@@ -671,6 +735,49 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         mSecondaryOverlay = createAccentOverlay();
 
         mDynamicOverlay = createDynamicOverlay();
+
+        mPureBlackLevel = readPureBlackLevel();
+        if (mPureBlackLevel > 0) {
+            assignPureBlack(mPureBlackLevel - 1);
+        }
+    }
+
+    private int readPureBlackLevel() {
+        final int level = LineageSettings.Secure.getIntForUser(mContext.getContentResolver(),
+                LineageSettings.Secure.BERRY_BLACK_THEME, 0, mUserTracker.getUserId());
+        return level >= 0 && level <= PURE_BLACK_MAX_LEVEL ? level : 0;
+    }
+
+    private void assignPureBlack(int row) {
+        for (String palette : new String[] {"neutral1", "neutral2"}) {
+            for (int i = 0; i < PURE_BLACK_NEUTRAL_SHADES.length; i++) {
+                final int color = PURE_BLACK_NEUTRAL_COLORS[row][i];
+                if (color == 0) {
+                    continue;
+                }
+                mNeutralOverlay.setResourceValue("android:color/system_" + palette + "_"
+                        + PURE_BLACK_NEUTRAL_SHADES[i], TYPE_INT_COLOR_ARGB8, color,
+                        PURE_BLACK_CONFIG);
+            }
+        }
+        // Home-screen widgets draw accent2_800 as their surface.
+        for (int i = 0; i < PURE_BLACK_ACCENT_NAMES.length; i++) {
+            final int color = PURE_BLACK_ACCENT_COLORS[row][i];
+            if (color == 0) {
+                continue;
+            }
+            mSecondaryOverlay.setResourceValue("android:color/system_" + PURE_BLACK_ACCENT_NAMES[i],
+                    TYPE_INT_COLOR_ARGB8, color, PURE_BLACK_CONFIG);
+        }
+        for (int i = 0; i < PURE_BLACK_DYNAMIC_NAMES.length; i++) {
+            final int color = PURE_BLACK_DYNAMIC_COLORS[row][i];
+            if (color == 0) {
+                continue;
+            }
+            mDynamicOverlay.setResourceValue(
+                    "android:color/system_" + PURE_BLACK_DYNAMIC_NAMES[i] + "_dark",
+                    TYPE_INT_COLOR_ARGB8, color, PURE_BLACK_CONFIG);
+        }
     }
 
     protected FabricatedOverlay createNeutralOverlay() {
@@ -826,14 +933,10 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             }
         }
 
-        boolean isBlackMode = (LineageSettings.Secure.getIntForUser(
-                mContext.getContentResolver(), LineageSettings.Secure.BERRY_BLACK_THEME,
-                0, currentUser) == 1) && isNightMode();
-
         // Compatibility with legacy themes, where full packages were defined, instead of just
         // colors.
         if (!categoryToPackage.containsKey(OVERLAY_CATEGORY_SYSTEM_PALETTE)
-                && mNeutralOverlay != null && !isBlackMode) {
+                && mNeutralOverlay != null) {
             categoryToPackage.put(OVERLAY_CATEGORY_SYSTEM_PALETTE,
                     mNeutralOverlay.getIdentifier());
         }
@@ -869,13 +972,8 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
 
         if (mNeedsOverlayCreation) {
             mNeedsOverlayCreation = false;
-            fOverlays = new FabricatedOverlay[isBlackMode ? 2 : 3];
-            int c = 0;
-            fOverlays[c++] = mSecondaryOverlay;
-            if (!isBlackMode) {
-                fOverlays[c++] = mNeutralOverlay;
-            }
-            fOverlays[c++] = mDynamicOverlay;
+            fOverlays = new FabricatedOverlay[] {
+                    mSecondaryOverlay, mNeutralOverlay, mDynamicOverlay};
         }
 
         mThemeManager.applyCurrentUserOverlays(categoryToPackage, fOverlays, currentUser,
@@ -923,6 +1021,7 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         pw.println("mIsFidelityEnabled=" + mIsFidelityEnabled);
         pw.println("mColorScheme=" + mColorScheme);
         pw.println("mNeedsOverlayCreation=" + mNeedsOverlayCreation);
+        pw.println("mPureBlackLevel=" + mPureBlackLevel);
         pw.println("mAcceptColorEvents=" + mAcceptColorEvents);
         pw.println("mDeferredThemeEvaluation=" + mDeferredThemeEvaluation);
         pw.println("mThemeStyle=" + mThemeStyle);

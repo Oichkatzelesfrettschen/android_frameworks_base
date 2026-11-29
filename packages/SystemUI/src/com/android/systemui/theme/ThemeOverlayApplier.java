@@ -208,8 +208,6 @@ public class ThemeOverlayApplier implements Dumpable {
     ) {
 
         mBgExecutor.execute(() -> {
-            boolean isBlackMode = false;
-
             // Disable all overlays that have not been specified in the user setting.
             final Set<String> overlayCategoriesToDisable = new HashSet<>(THEME_CATEGORIES);
             final Set<String> targetPackagesToQuery = overlayCategoriesToDisable.stream()
@@ -232,7 +230,6 @@ public class ThemeOverlayApplier implements Dumpable {
             OverlayManagerTransaction.Builder transaction = getTransactionBuilder();
             HashSet<OverlayIdentifier> identifiersPending = new HashSet<>();
             if (pendingCreation != null) {
-                isBlackMode = pendingCreation.length == 2;
                 for (FabricatedOverlay overlay : pendingCreation) {
                     identifiersPending.add(overlay.getIdentifier());
                     transaction.registerFabricatedOverlay(overlay);
@@ -263,19 +260,23 @@ public class ThemeOverlayApplier implements Dumpable {
                 Log.e(TAG, "setEnabled failed", e);
             }
 
-            checkDarkUserOverlays(currentUser, onComplete, isBlackMode);
+            checkDarkUserOverlays(currentUser, onComplete);
         });
     }
 
+    /*
+     * ThemeOverlayController writes the pure black levels into its fabricated overlays. The static
+     * black theme overlay stays disabled, since an enabled copy below the fabricated overlays
+     * would only black out the tokens they leave unwritten. The neutral fabricated overlay follows
+     * the category selection of applyCurrentUserOverlays, so a legacy palette keeps precedence.
+     */
     private void checkDarkUserOverlays(
             int currentUser,
-            Runnable onComplete,
-            boolean isBlackMode
+            Runnable onComplete
     ) {
         OverlayManagerTransaction.Builder transaction = getTransactionBuilder();
         try {
-            transaction.setEnabled(getOverlayID(OVERLAY_BLACK_THEME), isBlackMode, currentUser);
-            transaction.setEnabled(getOverlayID("android:neutral"), !isBlackMode, currentUser);
+            transaction.setEnabled(getOverlayID(OVERLAY_BLACK_THEME), false, currentUser);
             mOverlayManager.commit(transaction.build());
             if (onComplete != null) {
                 Log.d(TAG, "Executing onComplete runnable");
