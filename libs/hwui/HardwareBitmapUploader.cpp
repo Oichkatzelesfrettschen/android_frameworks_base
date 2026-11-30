@@ -16,6 +16,8 @@
 
 #include "HardwareBitmapUploader.h"
 
+#include <android-base/properties.h>
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -427,6 +429,37 @@ static SkBitmap makeHwCompatible(const FormatInfo& format, const SkBitmap& sourc
 }
 
 
+// Some GLES drivers ignore the gralloc stride when glTexSubImage2D fills a
+// texture bound to an EGLImage, which shears every bitmap whose width is not
+// stride-aligned. ro.hwui.hardware_bitmap_cpu_upload fills the buffer through
+// a CPU mapping that honors the stride instead.
+static bool useCpuUpload() {
+    static const bool cpuUpload =
+            android::base::GetBoolProperty("ro.hwui.hardware_bitmap_cpu_upload", false);
+    return cpuUpload;
+}
+
+static bool cpuUploadHardwareBitmap(const SkBitmap& bitmap, AHardwareBuffer* ahb) {
+    ATRACE_FORMAT("CPU -> gralloc copy (%dx%d)", bitmap.width(), bitmap.height());
+    AHardwareBuffer_Desc desc;
+    AHardwareBuffer_describe(ahb, &desc);
+    void* dst = nullptr;
+    if (AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &dst) != 0 ||
+        dst == nullptr) {
+        ALOGW("cpuUploadHardwareBitmap: AHardwareBuffer_lock failed");
+        return false;
+    }
+    const size_t bytesPerPixel = bitmap.bytesPerPixel();
+    const size_t rowBytes = static_cast<size_t>(bitmap.width()) * bytesPerPixel;
+    const size_t dstRowBytes = static_cast<size_t>(desc.stride) * bytesPerPixel;
+    const uint8_t* src = static_cast<const uint8_t*>(bitmap.getPixels());
+    uint8_t* out = static_cast<uint8_t*>(dst);
+    for (int y = 0; y < bitmap.height(); y++) {
+        memcpy(out + y * dstRowBytes, src + y * bitmap.rowBytes(), rowBytes);
+    }
+    return AHardwareBuffer_unlock(ahb, nullptr) == 0;
+}
+
 static void createUploader(bool usingGL) {
     static std::mutex lock;
     std::lock_guard _lock{lock};
@@ -451,12 +484,15 @@ sk_sp<Bitmap> HardwareBitmapUploader::allocateHardwareBitmap(const SkBitmap& sou
     }
 
     SkBitmap bitmap = makeHwCompatible(format, sourceBitmap);
+    const bool cpuUpload = usingGL && useCpuUpload();
     AHardwareBuffer_Desc desc = {
             .width = static_cast<uint32_t>(bitmap.width()),
             .height = static_cast<uint32_t>(bitmap.height()),
             .layers = 1,
             .format = format.bufferFormat,
-            .usage = AHARDWAREBUFFER_USAGE_CPU_READ_NEVER | AHARDWAREBUFFER_USAGE_CPU_WRITE_NEVER |
+            .usage = AHARDWAREBUFFER_USAGE_CPU_READ_NEVER |
+                     (cpuUpload ? AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN
+                                : AHARDWAREBUFFER_USAGE_CPU_WRITE_NEVER) |
                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
     };
     UniqueAHardwareBuffer ahb = allocateAHardwareBuffer(desc);
@@ -465,10 +501,16 @@ sk_sp<Bitmap> HardwareBitmapUploader::allocateHardwareBitmap(const SkBitmap& sou
         return nullptr;
     };
 
-    createUploader(usingGL);
+    if (cpuUpload) {
+        if (!cpuUploadHardwareBitmap(bitmap, ahb.get())) {
+            return nullptr;
+        }
+    } else {
+        createUploader(usingGL);
 
-    if (!sUploader->uploadHardwareBitmap(bitmap, format, ahb.get())) {
-        return nullptr;
+        if (!sUploader->uploadHardwareBitmap(bitmap, format, ahb.get())) {
+            return nullptr;
+        }
     }
     return Bitmap::createFrom(ahb.get(), bitmap.colorType(), bitmap.refColorSpace(),
                               bitmap.alphaType(), Bitmap::computePalette(bitmap));
