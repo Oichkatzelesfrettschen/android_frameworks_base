@@ -319,6 +319,14 @@ void RenderThread::initGrContextOptions(GrContextOptions& options) {
     } else {
         options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
     }
+    // Read when the context is created; a running process keeps its choice.
+    const std::string drawInsteadOfClear =
+            android::base::GetProperty(PROPERTY_USE_DRAW_INSTEAD_OF_CLEAR, "");
+    if (drawInsteadOfClear == "false") {
+        options.fUseDrawInsteadOfClear = GrContextOptions::Enable::kNo;
+    } else if (drawInsteadOfClear == "true") {
+        options.fUseDrawInsteadOfClear = GrContextOptions::Enable::kYes;
+    }
 }
 
 void RenderThread::destroyRenderingContext() {
