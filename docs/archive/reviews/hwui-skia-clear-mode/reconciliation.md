@@ -10,6 +10,7 @@ Head under review: ca25e3ccd35c. Reviewer: codex (gpt-daybreak-blue-latest, high
 | 4 | Exact-head experiment lacks balanced replication; a 7-frame arm unexplained | Fixed: job 765 gives two arms each; the PR body records the excluded 7-frame run and its criterion | results.txt |
 | 5 | Screenshots cover seven static screens only | Fixed in the PR body: claim narrowed; animated, layered, WebView and third-party cases marked not run | pixeldiff.txt |
 | 6 | Comment carries a one-run measurement and an unmarked mechanism | Fixed in 7184b72: the comment keeps the sampling invariant; measurements live in the PR body | diff |
-| 7 | No regression test for parsing or context coverage | Boundary: hwui has no property-injection harness for initGrContextOptions; marked not run | |
+| 7 | No regression test for parsing or context coverage | Boundary: no test added; no existing hwui test references initGrContextOptions; not run | rg over libs/hwui/tests |
+| 8 | The ca25e3c body describes the change as quad clears to glClear only | Boundary: the commit is pushed; 7184b72 and the PR body carry the corrected scope | git log |
 
-Advisor: see the record of the final review.
+Advisor: rows 1-6 accepted; row 7 reworded to what was checked. Condition: an image that carries this change must also carry android_external_skia #2, because tuna already sets the property to false; the round-36 job checks both heads.
