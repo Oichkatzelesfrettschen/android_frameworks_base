@@ -220,6 +220,12 @@ enum DebugLevel {
 #define PROPERTY_REDUCE_OPS_TASK_SPLITTING "renderthread.skia.reduceopstasksplitting"
 
 /**
+ * Overrides Skia's per-GPU choice of color clears: "false" issues glClear,
+ * "true" draws a full-target quad. Unset keeps Skia's choice.
+ */
+#define PROPERTY_USE_DRAW_INSTEAD_OF_CLEAR "renderthread.skia.usedrawinsteadofclear"
+
+/**
  * Enable WebView Overlays feature.
  */
 #define PROPERTY_WEBVIEW_OVERLAYS_ENABLED "debug.hwui.webview_overlays_enabled"
