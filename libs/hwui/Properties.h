@@ -220,8 +220,9 @@ enum DebugLevel {
 #define PROPERTY_REDUCE_OPS_TASK_SPLITTING "renderthread.skia.reduceopstasksplitting"
 
 /**
- * Overrides Skia's per-GPU choice of color clears: "false" issues glClear,
- * "true" draws a full-target quad. Unset keeps Skia's choice.
+ * Overrides Skia's per-GPU clear workaround (GrContextOptions::
+ * fUseDrawInsteadOfClear): "false" lets color and stencil clears use the
+ * backend's clear command, "true" draws them. Unset keeps Skia's choice.
  */
 #define PROPERTY_USE_DRAW_INSTEAD_OF_CLEAR "renderthread.skia.usedrawinsteadofclear"
 

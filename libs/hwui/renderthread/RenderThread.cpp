@@ -319,10 +319,7 @@ void RenderThread::initGrContextOptions(GrContextOptions& options) {
     } else {
         options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
     }
-    // Skia draws a quad for every color clear on PowerVR SGX54x. A tile-based
-    // GPU initializes tiles from glClear without a fill pass, so a device whose
-    // driver clears correctly sets the property to false (measured on SGX540:
-    // 21.0 to 18.0 ms per frame in a Settings scroll).
+    // Read when the context is created; a running process keeps its choice.
     const std::string drawInsteadOfClear =
             android::base::GetProperty(PROPERTY_USE_DRAW_INSTEAD_OF_CLEAR, "");
     if (drawInsteadOfClear == "false") {
